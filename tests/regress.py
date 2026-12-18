@@ -93,5 +93,14 @@ ok(not at.exception and at.session_state["main_tab"] == "Practice · live", "sen
 ok(at.session_state["t_br"] is True and at.session_state["t_sl"] == 98.0, "the sent plan fills the live ticket")
 ok("105.00" in text(at) or at.session_state["p_target"] == 105.0, "default target is 5% (passes 1:2 after slippage)")
 
+# a new ticker starts at the risk-sized amount, so the first ticket passes the rules
+at = fresh()
+q = at.session_state["t_qty"]
+ok(1 < q <= 25 and not any(b.label == "Fix the issues above" for b in at.button), f"live ticket starts risk-sized ({q} shares) and placeable")
+at.session_state["main_tab"] = "Practice · replay"
+at.run()
+at.button(key="rp_start").click().run()
+ok(not any(b.label == "Fix the issues above" for b in at.button), f"replay ticket starts placeable ({at.session_state['r_qty']} shares)")
+
 print(f"\n{len(FAILS)} failed" if FAILS else "\nall checks passed")
 sys.exit(1 if FAILS else 0)
