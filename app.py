@@ -311,7 +311,7 @@ def ticket(a: dict, mode: str, now_t: float, ref_fn, fixed_sym: str | None = Non
         ss[P + "_last"] = (sym, side)
         if not same_sym:
             set_state(**{P + "limit": ref, P + "stop": ref, P + "trail": 2.0, P + "qty": ss.get(P + "qty", 10)})
-        set_state(**{P + "sl": E.tick(ref * (0.98 if buy else 1.02)), P + "tp": E.tick(ref * (1.04 if buy else 0.96))})
+        set_state(**{P + "sl": E.tick(ref * (0.98 if buy else 1.02)), P + "tp": E.tick(ref * (1.05 if buy else 0.95))})
     closing = bool(pos) and ((pos > 0) != buy)
     if pos:
         st.caption(f"You hold **{pos:+,}** {sym} at {a['positions'][sym]['avg']:,.2f}. "
@@ -421,7 +421,7 @@ def positions_view(a: dict, mode: str, now_t: float) -> None:
         sl = st.number_input("Stop-loss", min_value=0.0, step=0.01, format="%.2f", value=E.tick(last * (0.98 if lg else 1.02)),
                              key=P + "psl_" + pick)
         tp = st.number_input("Take-profit (0 = none)", min_value=0.0, step=0.01, format="%.2f",
-                             value=E.tick(last * (1.04 if lg else 0.96)), key=P + "ptp_" + pick)
+                             value=E.tick(last * (1.05 if lg else 0.95)), key=P + "ptp_" + pick)
         st.caption("Replaces any stop or target already on this position. The two are linked: one fills, the other cancels.")
         if st.button("Save protection", key=P + "psave", type="primary"):
             r = E.protect(a, pick, sl or None, tp or None, now_t)
@@ -510,9 +510,8 @@ def practice_body(a: dict, mode: str, now_t: float, ref_fn, bars_fn, fixed_sym: 
             opts = list(dict.fromkeys([ss.get("t_sym", "AAPL").strip().upper() or "AAPL"] + active))
             csym = st.selectbox("Chart", opts, key=P + "chartsym", label_visibility="collapsed") if len(opts) > 1 else opts[0]
         chart(a, csym, bars_fn(csym), key=P + "chart")
-    n_pos = sum(1 for p in a["positions"].values() if p["qty"])
-    n_ord = sum(1 for o in a["orders"] if o["status"] in ("working", "pending"))
-    t1, t2, t3, t4 = st.tabs([f"Positions ({n_pos})", f"Open orders ({n_ord})", f"Trade journal ({len(a['journal'])})", "Activity"])
+    # Fixed labels plus a key keep the chosen tab across reruns (labels with counts in them reset it).
+    t1, t2, t3, t4 = st.tabs(["Positions", "Open orders", "Trade journal", "Activity"], key=P + "book", on_change="rerun")
     with t1:
         positions_view(a, mode, now_t)
     with t2:
@@ -671,8 +670,8 @@ def plan_tab() -> None:
             if ss.get("p__last") != (sym, side_lbl) and ref:
                 ss["p__last"] = (sym, side_lbl)
                 set_state(p_entry=ref, p_stop=E.tick(ref * (0.98 if buy else 1.02)),
-                          p_target=E.tick(ref * (1.04 if buy else 0.96)))
-            for k, v in (("p_entry", 100.0), ("p_stop", 98.0 if buy else 102.0), ("p_target", 104.0 if buy else 96.0)):
+                          p_target=E.tick(ref * (1.05 if buy else 0.95)))
+            for k, v in (("p_entry", 100.0), ("p_stop", 98.0 if buy else 102.0), ("p_target", 105.0 if buy else 95.0)):
                 ss.setdefault(k, v)
             if ref:
                 st.caption(f"{sym} last price: **{ref:,.2f}**")
@@ -743,9 +742,10 @@ def plan_tab() -> None:
                 set_state(t_sym=sym or "AAPL", t_side="Buy" if buy else "Sell", t_type=etype, t_qty=n, t_limit=entry, t_stop=entry,
                           t_br=True, t_sl=stop, t_tp=target or 0.0, t__last=(sym or "AAPL", "buy" if buy else "sell"))
                 ss.plan_loaded = True
+                ss.main_tab = "Practice · live"
             st.button("Send this plan to the live order ticket", on_click=load_ticket, type="primary", key="p_send")
             if ss.pop("plan_loaded", False):
-                st.success("Done. Open the **Practice · live** tab: the ticket is filled in.")
+                st.toast("Plan sent: the live order ticket is filled in.")
 
 
 # ------------------------------------------------------------------ rules
@@ -945,8 +945,10 @@ def learn_tab() -> None:
 with st.container(key="hero"):
     show(ui.nav() + ui.hero_copy())
 
+# key + on_change="rerun" keeps the selected tab on the server, so buttons that rerun the page don't send people
+# back to the first tab. Every tab still renders each run, so widget values in hidden tabs are kept.
 tab_plan, tab_live, tab_replay, tab_rules, tab_learn = st.tabs(
-    ["Plan a trade", "Practice · live", "Practice · replay", "Your rules", "Learn"])
+    ["Plan a trade", "Practice · live", "Practice · replay", "Your rules", "Learn"], key="main_tab", on_change="rerun")
 with tab_plan:
     plan_tab()
 with tab_live:
