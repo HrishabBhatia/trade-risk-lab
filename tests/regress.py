@@ -82,5 +82,16 @@ at.button(key="new_go").click().run()
 ok(at.session_state["acct"]["settings"]["account_type"] == "cash", "reset to a cash account works")
 ok("Settled cash" in text(at), "cash account buying power is settled cash")
 
+# tabs keep their place: a button that reruns the page must not jump back to the first tab
+at = fresh()
+at.session_state["main_tab"] = "Practice · replay"
+at.run()
+at.button(key="rp_start").click().run()
+ok(not at.exception and at.session_state["main_tab"] == "Practice · replay", "Start replay keeps you on the replay tab")
+at.button(key="p_send").click().run()
+ok(not at.exception and at.session_state["main_tab"] == "Practice · live", "sending a plan opens the live tab")
+ok(at.session_state["t_br"] is True and at.session_state["t_sl"] == 98.0, "the sent plan fills the live ticket")
+ok("105.00" in text(at) or at.session_state["p_target"] == 105.0, "default target is 5% (passes 1:2 after slippage)")
+
 print(f"\n{len(FAILS)} failed" if FAILS else "\nall checks passed")
 sys.exit(1 if FAILS else 0)
