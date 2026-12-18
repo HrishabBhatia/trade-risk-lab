@@ -310,7 +310,14 @@ def ticket(a: dict, mode: str, now_t: float, ref_fn, fixed_sym: str | None = Non
         same_sym = ss.get(P + "_last", ("", ""))[0] == sym
         ss[P + "_last"] = (sym, side)
         if not same_sym:
-            set_state(**{P + "limit": ref, P + "stop": ref, P + "trail": 2.0, P + "qty": ss.get(P + "qty", 10)})
+            # Start new tickers at the size your risk rule allows (2% stop), so the first ticket passes the rules.
+            qty0 = abs(pos) if pos else 1
+            if not pos:
+                sm0 = E.summary(a)
+                p0 = E.plan(sm0["equity"], sm0["bp_avail"], s, side, E.est_fill("market", side, ref, ref, ref, s["slippage_bps"]),
+                            E.tick(ref * (0.98 if buy else 1.02)), None, "limit", a["day"]["date"])
+                qty0 = max(1, p0.get("shares", 0)) if p0.get("valid") else 1
+            set_state(**{P + "limit": ref, P + "stop": ref, P + "trail": 2.0, P + "qty": qty0})
         set_state(**{P + "sl": E.tick(ref * (0.98 if buy else 1.02)), P + "tp": E.tick(ref * (1.05 if buy else 0.95))})
     closing = bool(pos) and ((pos > 0) != buy)
     if pos:
