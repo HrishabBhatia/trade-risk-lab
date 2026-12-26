@@ -1,0 +1,122 @@
+# Keeps both Streamlit apps awake around the clock, for free, and checks the 10-K Auditor actually works.
+#
+# Streamlit Community Cloud puts an app to sleep after 12 hours without a visitor, and a plain HTTP ping doesn't
+# count. So this opens each site in a real headless browser, clicks "Yes, get this app back up!" if it fell asleep,
+# then opens a real report and fails (GitHub emails the owner) if its score cards don't appear. It also opens the
+# home page's popular tickers so their reports are cached for visitors.
+#
+# Backup twin of the job in the 10k-forensic-auditor repo, on its own schedule (every 2 hours, minute 53).
+# GitHub runs scheduled jobs late or skips some when busy, hence the frequent schedule. The last step re-enables
+# the workflow on every run so GitHub's 60-day inactivity rule never switches it off. Free for public repositories.
+name: Keep apps awake
+
+on:
+  schedule:
+    - cron: "53 */2 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write              # only to re-enable this workflow
+  contents: read
+
+concurrency:
+  group: keep-awake
+  cancel-in-progress: true
+
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install a headless browser
+        run: |
+          pip install --quiet playwright
+          python -m playwright install --with-deps chromium
+
+      - name: Wake both apps, check a report renders, warm popular tickers
+        run: |
+          python - <<'PYCODE'
+          import re, sys
+          from playwright.sync_api import sync_playwright
+
+          APPS = ["https://10k-forensic-auditor.streamlit.app/", "https://trade-risk-lab.streamlit.app/"]
+          AUDITOR = "https://10k-forensic-auditor.streamlit.app/~/+/?ticker="
+          CHECK = "KO"                                   # a report that must render, or the job fails (GitHub emails)
+          WARM = ["MSFT", "NVDA", "AMZN", "COST"]        # the home page's popular tickers: cached so visitors' clicks are instant
+          WAKE = re.compile(r"get this app back up", re.I)
+
+
+          def drawn(page, selector):
+              for f in page.frames:
+                  try:
+                      if f.locator(selector).count():
+                          return True
+                  except Exception:
+                      pass
+              return False
+
+
+          def visit(page, url, selector, wait_s, wake=False):
+              page.goto(url, wait_until="domcontentloaded", timeout=120_000)
+              page.wait_for_timeout(5_000)
+              if wake:
+                  for f in page.frames:
+                      btn = f.get_by_role("button", name=WAKE)
+                      if btn.count():
+                          print(f"{url} was asleep: clicking the wake button")
+                          btn.first.click()
+                          break
+              for _ in range(int(wait_s / 3)):
+                  if drawn(page, selector):
+                      return True
+                  page.wait_for_timeout(3_000)
+              return False
+
+
+          failed = []
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              page = browser.new_page()
+              for url in APPS:
+                  try:
+                      ok = visit(page, url, "[data-testid=stMainBlockContainer], [data-testid=stApp]", 240, wake=True)
+                      if ok:
+                          page.wait_for_timeout(15_000)  # stay connected so the visit counts as traffic
+                      print(f"{url}: {'awake' if ok else 'NOT confirmed awake'}")
+                      if not ok:
+                          failed.append(url)
+                  except Exception as e:
+                      print(f"{url}: error {e}")
+                      failed.append(url)
+              if not failed:
+                  good = False
+                  for attempt in (1, 2):
+                      try:
+                          good = visit(page, AUDITOR + CHECK, "[data-testid=stMetric]", 90)
+                      except Exception as e:
+                          print(f"report check attempt {attempt}: error {e}")
+                      print(f"report check ({CHECK}) attempt {attempt}: {'OK, score cards rendered' if good else 'no score cards'}")
+                      if good:
+                          break
+                  if not good:
+                      failed.append(f"report {CHECK}")
+                  for t in WARM:
+                      try:
+                          print(f"warm {t}: {'cached' if visit(page, AUDITOR + t, '[data-testid=stMetric]', 60) else 'slow (not counted as a failure)'}")
+                      except Exception as e:
+                          print(f"warm {t}: skipped ({e})")
+              browser.close()
+          if failed:
+              print("FAILED:", ", ".join(failed))
+          sys.exit(1 if failed else 0)  # a failed run makes GitHub email the repo owner
+          PYCODE
+
+      - name: Keep this schedule from being switched off after 60 quiet days
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/keep-awake.yml/enable"
