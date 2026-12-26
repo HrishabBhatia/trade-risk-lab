@@ -1,4 +1,5 @@
-streamlit>=1.68
-yfinance>=0.2.66
-pandas>=2.2
-plotly>=5.24
+# Upper bounds stop a server reboot from silently installing a new major version that breaks the app.
+streamlit>=1.68,<2
+yfinance>=1.8,<2
+pandas>=2.2,<4
+plotly>=5.24,<8
